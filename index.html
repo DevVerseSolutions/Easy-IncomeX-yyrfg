@@ -4,10 +4,25 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Easy IncomeX - Home</title>
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+  <!-- Telegram SDK: non-blocking -->
+  <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
+
+  <!-- Faster connections -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js">
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js">
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js">
+
+  <!-- Fonts: non-render-blocking (same fonts, same look) -->
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
+  <noscript>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&display=swap">
+  </noscript>
 
   <style>
     :root {
@@ -542,6 +557,7 @@
       </a>
     </div>
   </div>
+
   <!-- Navigation Drawer (Sidebar) -->
   <div class="drawer-overlay" id="drawerOverlay">
     <div class="drawer">
@@ -577,7 +593,7 @@
         <h3 style="font-size: 18px; font-weight: 800; color: var(--text-main);">একাউন্ট ভেরিফাই ও একটিভেশন</h3>
       </div>
 
-      <!-- এক্টিভেশন ফি বড় করে প্রদর্শন -->
+      <!-- এক্টিভেশন ফি বড় করে প্রদর্শন -->
       <div class="fee-badge-container">
         <div class="fee-badge-label">এক্টিভেশন ও ভেরিফিকেশন ফি</div>
         <div class="fee-badge-amount">৳ <span id="modalActiveFee">10</span></div>
@@ -614,7 +630,7 @@
 
       <!-- Submission Form -->
       <form id="activationForm">
-        <label style="font-size: 12px; font-weight: 700; color: var(--text-muted); margin-bottom: 4px; display: block;">যে নম্বর থেকে টাকা পাঠিয়েছেন:</label>
+        <label style="font-size: 12px; font-weight: 700; color: var(--text-muted); margin-bottom: 4px; display: block;">যে নম্বর থেকে টাকা পাঠিয়েছেন:</label>
         <input type="text" id="actSenderNum" class="form-input-act" placeholder="01XXXXXXXXX" required>
 
         <label style="font-size: 12px; font-weight: 700; color: var(--text-muted); margin-bottom: 4px; display: block;">ট্রানজেকশন আইডি (TrxID):</label>
@@ -700,15 +716,20 @@
     let currentActiveFee = 10;
     let servicesStatusMap = {}; // অ্যাডমিন থেকে সার্ভিস অন/অফ ট্র্যাক করার অবজেক্ট
 
+    // সার্ভার থেকে তথ্য লোড হয়েছে কিনা (লোড না হওয়া পর্যন্ত কোনো সার্ভিসে ঢোকা যাবে না)
+    const loadState = {
+      services: false,
+      user: false
+    };
+
     async function initializeTelegramUser() {
       const demoId = tg?.initDataUnsafe?.user?.id?.toString() || "demo_tg_user";
       currentUserId = demoId;
       document.getElementById("userName").textContent = tg?.initDataUnsafe?.user?.first_name || "User";
 
-      // দ্রুত ক্যাশ থেকে চেক যাতে পেজ রিফ্রেশ বা ব্যাক আসলে ব্যানার ফ্লিকারিং না করে
+      // শুধু ব্যানার ফ্লিকারিং কমানোর জন্য ক্যাশ ব্যবহার (অ্যাক্সেসের জন্য নয়)
       const cachedActive = localStorage.getItem("account_activated_" + demoId);
       if (cachedActive === "true") {
-        isUserActivated = true;
         document.getElementById("accountWarningCard").style.display = "none";
       }
 
@@ -722,19 +743,20 @@
           const val = docSnap.data().availableBalance || 0;
           document.getElementById("userBalance").textContent = `৳ ${val.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
         }
-      });
+      }, (err) => console.error("Wallet error:", err));
 
-      // 2. User Profile & Account Activation Check (ফ্লিকারিং মুক্ত চিরতরে হাইড সিস্টেম)
+      // 2. User Profile & Account Activation Check
       onSnapshot(doc(db, "users", uid), (docSnap) => {
         const warnCard = document.getElementById("accountWarningCard");
         if (docSnap.exists()) {
           const data = docSnap.data();
           document.getElementById("userName").textContent = data.displayName || data.name || tg?.initDataUnsafe?.user?.first_name || "User";
-          
           isUserActivated = data.isActivated === true || data.accountActive === true;
         } else {
           isUserActivated = false;
         }
+
+        loadState.user = true;
 
         if (isUserActivated) {
           localStorage.setItem("account_activated_" + uid, "true");
@@ -743,7 +765,7 @@
           localStorage.removeItem("account_activated_" + uid);
           warnCard.style.display = "block";
         }
-      });
+      }, (err) => console.error("User error:", err));
 
       // 3. Activation Request Status Listener
       onSnapshot(doc(db, "activationRequests", uid), (docSnap) => {
@@ -759,7 +781,7 @@
           btnActive.style.background = "#ffffff";
           btnActive.style.color = "#ff416c";
         }
-      });
+      }, (err) => console.error("Activation request error:", err));
 
       // 4. Admin Activation Settings (Fee & Numbers)
       onSnapshot(doc(db, "settings", "activation"), (docSnap) => {
@@ -770,7 +792,7 @@
           document.getElementById("modalBkashNum").textContent = d.bkash || "017XXXXXXXX";
           document.getElementById("modalNagadNum").textContent = d.nagad || "018XXXXXXXX";
         }
-      });
+      }, (err) => console.error("Activation settings error:", err));
 
       // 5. Global Settings & Notices
       onSnapshot(doc(db, "settings", "global"), (docSnap) => {
@@ -782,37 +804,46 @@
             document.getElementById("noticeBar").style.display = "none";
           }
         }
-      });
+      }, (err) => console.error("Global settings error:", err));
 
       // 6. Admin Service On/Off Switch & User Control Sync
       onSnapshot(doc(db, "settings", "services"), (docSnap) => {
-        if (docSnap.exists()) {
-          servicesStatusMap = docSnap.data() || {};
-          for (const [key, info] of Object.entries(servicesStatusMap)) {
-            const card = document.querySelector(`[data-service="${key}"]`);
-            if (card) {
-              const isEnabled = info.enabled !== false;
-              if (!isEnabled) {
-                card.style.opacity = "0.4";
-                card.style.filter = "grayscale(90%)";
-                card.style.cursor = "not-allowed";
-              } else {
-                card.style.opacity = "1";
-                card.style.filter = "none";
-                card.style.cursor = "pointer";
-              }
+        servicesStatusMap = docSnap.exists() ? (docSnap.data() || {}) : {};
+
+        for (const [key, info] of Object.entries(servicesStatusMap)) {
+          const card = document.querySelector(`[data-service="${key}"]`);
+          if (card) {
+            const isEnabled = info.enabled !== false;
+            if (!isEnabled) {
+              card.style.opacity = "0.4";
+              card.style.filter = "grayscale(90%)";
+              card.style.cursor = "not-allowed";
+            } else {
+              card.style.opacity = "1";
+              card.style.filter = "none";
+              card.style.cursor = "pointer";
             }
           }
         }
-      });
+
+        loadState.services = true;
+      }, (err) => console.error("Services error:", err));
 
       listenAdminNotifications();
     }
 
-    // সব সার্ভিস বাটনে ক্লিক চেক (সার্ভিস বন্ধ থাকলে ক্লিক আটকে দেবে)
+    // সব সার্ভিস বাটনে ক্লিক চেক
     document.querySelectorAll(".service-card").forEach(card => {
       card.addEventListener("click", (e) => {
         const serviceKey = card.getAttribute("data-service");
+
+        // ০. তথ্য সার্ভার থেকে লোড না হওয়া পর্যন্ত কোনো সার্ভিসে ঢোকা যাবে না
+        if (!loadState.services || !loadState.user) {
+          e.preventDefault();
+          e.stopPropagation();
+          alert("⏳ তথ্য লোড হচ্ছে, অনুগ্রহ করে একটু অপেক্ষা করুন।");
+          return false;
+        }
 
         // ১. অ্যাডমিন থেকে সার্ভিসটি বন্ধ করা আছে কিনা চেক
         if (servicesStatusMap[serviceKey] && servicesStatusMap[serviceKey].enabled === false) {
@@ -856,20 +887,19 @@
         const method = chip.getAttribute("data-method");
         document.getElementById("actMethod").value = method;
 
-        // হাইলাইট পরিবর্তন
         document.getElementById("boxBkash").classList.toggle("active-highlight", method === "bkash");
         document.getElementById("boxNagad").classList.toggle("active-highlight", method === "nagad");
       });
     });
 
-    // শতভাগ কাজ করা কপি বাটন ফাংশন
+    // কপি বাটন ফাংশন
     window.copyPayNum = function(elId, btn) {
       const el = document.getElementById(elId);
       const text = el ? (el.innerText || el.textContent).trim() : elId;
 
       function showCopied() {
         const orig = btn.textContent;
-        btn.textContent = "কপি হয়েছে! ✔️";
+        btn.textContent = "কপি হয়েছে! ✔️";
         btn.style.background = "#10b981";
         setTimeout(() => {
           btn.textContent = orig;
@@ -937,12 +967,12 @@
           createdAt: serverTimestamp()
         });
 
-        alert("✅ আপনার একাউন্ট একটিভেশন পেমেন্ট রিকোয়েস্ট সফলভাবে পাঠানো হয়েছে! অ্যাডমিন যাচাই করে অনুমোদন করবেন।");
+        alert("✅ আপনার একাউন্ট একটিভেশন পেমেন্ট রিকোয়েস্ট সফলভাবে পাঠানো হয়েছে! অ্যাডমিন যাচাই করে অনুমোদন করবেন।");
         activationModal.classList.remove("active");
         e.target.reset();
       } catch (err) {
         console.error(err);
-        alert("ত্রুটি হয়েছে: " + err.message);
+        alert("ত্রুটি হয়েছে: " + err.message);
       } finally {
         submitBtn.disabled = false;
         submitBtn.textContent = "ভেরিফিকেশন সাবমিট করুন";
@@ -974,7 +1004,7 @@
           notifModalList.innerHTML = notifHTML;
           if (latestId && latestId !== lastReadId) notifBadge.style.display = "block";
         }
-      });
+      }, (err) => console.error("Notifications error:", err));
     }
 
     // Modal Events
